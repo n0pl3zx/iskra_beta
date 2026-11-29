@@ -1,0 +1,4 @@
+# Иконка встраивается в exe на этапе линковки через готовый ресуртный файл.
+# Это не требует build.rs и вызова rc.exe при сборке.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "link-arg=D:\\Messenger\\assets\\iskra.res"]

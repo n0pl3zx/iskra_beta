@@ -1,6 +1,7 @@
 @echo off
 chcp 65001 >nul
 setlocal
+cd /d "%~dp0"
 if "%CARGO_HOME%"=="" set CARGO_HOME=%USERPROFILE%\.cargo
 if "%RUSTUP_HOME%"=="" set RUSTUP_HOME=%USERPROFILE%\.rustup
 set CARGO_TARGET_DIR=%~dp0target

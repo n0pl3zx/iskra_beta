@@ -73,162 +73,338 @@ pub struct ThemeDef {
     pub pal: Palette,
 }
 
+/// Полупрозрачный цвет для константных палитр: RGB задаётся без умножения.
+const fn faint(r: u8, g: u8, b: u8, a: u8) -> Color32 {
+    Color32::from_rgba_premultiplied(
+        (r as u32 * a as u32 / 255) as u8,
+        (g as u32 * a as u32 / 255) as u8,
+        (b as u32 * a as u32 / 255) as u8,
+        a,
+    )
+}
+
+/// Мягкие пастельные аватарки из макета: тёмные инициалы на светлом круге.
+const PASTELS: [Color32; 8] = [
+    Color32::from_rgb(244, 201, 168),
+    Color32::from_rgb(185, 212, 240),
+    Color32::from_rgb(205, 232, 196),
+    Color32::from_rgb(227, 198, 240),
+    Color32::from_rgb(247, 220, 165),
+    Color32::from_rgb(243, 192, 200),
+    Color32::from_rgb(200, 230, 224),
+    Color32::from_rgb(216, 212, 240),
+];
+
+/// «Искра» — тёмная янтарная тема из макета. Стоит по умолчанию.
+const ISKRA: Palette = Palette {
+    dark: true,
+    bg: Color32::from_rgb(14, 15, 17),
+    sidebar: Color32::from_rgb(19, 20, 23),
+    panel: Color32::from_rgb(19, 20, 23),
+    field: Color32::from_rgb(29, 31, 36),
+    hover: Color32::from_rgb(36, 39, 44),
+    selected: Color32::from_rgb(42, 46, 52),
+    text: Color32::from_rgb(242, 242, 243),
+    text_dim: Color32::from_rgb(196, 200, 207),
+    text_muted: Color32::from_rgb(139, 144, 152),
+    accent: Color32::from_rgb(255, 138, 43),
+    accent_hover: Color32::from_rgb(255, 161, 77),
+    on_accent: Color32::from_rgb(26, 14, 4),
+    out_bubble: Color32::from_rgb(255, 138, 43),
+    in_bubble: Color32::from_rgb(32, 34, 38),
+    out_meta: faint(26, 14, 4, 175),
+    out_meta_dim: faint(26, 14, 4, 125),
+    online: Color32::from_rgb(91, 214, 138),
+    line: Color32::from_rgb(34, 37, 42),
+    danger: Color32::from_rgb(255, 107, 107),
+    warn: Color32::from_rgb(255, 194, 77),
+    avatars: PASTELS,
+};
+
+/// «День» — светлая бумажная тема с тем же янтарным акцентом.
+const DAY: Palette = Palette {
+    dark: false,
+    bg: Color32::from_rgb(250, 249, 245),
+    sidebar: Color32::from_rgb(243, 241, 234),
+    panel: Color32::from_rgb(255, 255, 255),
+    field: Color32::from_rgb(238, 234, 225),
+    hover: Color32::from_rgb(231, 226, 216),
+    selected: Color32::from_rgb(227, 222, 211),
+    text: Color32::from_rgb(28, 27, 25),
+    text_dim: Color32::from_rgb(79, 75, 69),
+    text_muted: Color32::from_rgb(138, 132, 122),
+    accent: Color32::from_rgb(240, 122, 31),
+    accent_hover: Color32::from_rgb(217, 106, 18),
+    on_accent: Color32::from_rgb(42, 18, 6),
+    out_bubble: Color32::from_rgb(240, 122, 31),
+    in_bubble: Color32::from_rgb(255, 255, 255),
+    out_meta: faint(42, 18, 6, 175),
+    out_meta_dim: faint(42, 18, 6, 125),
+    online: Color32::from_rgb(31, 165, 92),
+    line: Color32::from_rgb(228, 223, 212),
+    danger: Color32::from_rgb(194, 65, 58),
+    warn: Color32::from_rgb(176, 122, 24),
+    avatars: PASTELS,
+};
+
+/// «Графит» — нейтральная тёмная тема без цветного акцента.
 const GRAPHITE: Palette = Palette {
     dark: true,
-    bg: Color32::from_rgb(10, 10, 11),
-    sidebar: Color32::from_rgb(17, 17, 19),
-    panel: Color32::from_rgb(23, 23, 25),
-    field: Color32::from_rgb(30, 30, 33),
-    hover: Color32::from_rgb(37, 37, 40),
-    selected: Color32::from_rgb(51, 51, 56),
-    text: Color32::from_rgb(244, 244, 244),
-    text_dim: Color32::from_rgb(163, 163, 168),
-    text_muted: Color32::from_rgb(112, 112, 118),
-    accent: Color32::from_rgb(232, 232, 232),
+    bg: Color32::from_rgb(11, 12, 13),
+    sidebar: Color32::from_rgb(17, 19, 21),
+    panel: Color32::from_rgb(17, 19, 21),
+    field: Color32::from_rgb(27, 30, 33),
+    hover: Color32::from_rgb(34, 38, 42),
+    selected: Color32::from_rgb(40, 44, 49),
+    text: Color32::from_rgb(241, 242, 243),
+    text_dim: Color32::from_rgb(185, 189, 195),
+    text_muted: Color32::from_rgb(127, 133, 140),
+    accent: Color32::from_rgb(230, 232, 234),
     accent_hover: Color32::from_rgb(255, 255, 255),
-    on_accent: Color32::from_rgb(16, 16, 18),
-    out_bubble: Color32::from_rgb(62, 62, 66),
-    in_bubble: Color32::from_rgb(29, 29, 32),
-    out_meta: Color32::from_rgb(232, 232, 232),
-    out_meta_dim: Color32::from_rgb(180, 180, 184),
-    online: Color32::from_rgb(216, 216, 216),
-    line: Color32::from_rgb(42, 42, 46),
-    danger: Color32::from_rgb(255, 255, 255),
-    warn: Color32::from_rgb(158, 158, 163),
-    avatars: [
-        Color32::from_rgb(86, 86, 91),
-        Color32::from_rgb(118, 118, 123),
-        Color32::from_rgb(150, 150, 155),
-        Color32::from_rgb(70, 70, 75),
-        Color32::from_rgb(102, 102, 108),
-        Color32::from_rgb(134, 134, 140),
-        Color32::from_rgb(166, 166, 171),
-        Color32::from_rgb(94, 94, 99),
-    ],
+    on_accent: Color32::from_rgb(18, 20, 23),
+    out_bubble: Color32::from_rgb(52, 56, 61),
+    in_bubble: Color32::from_rgb(30, 33, 36),
+    out_meta: faint(241, 242, 243, 175),
+    out_meta_dim: faint(241, 242, 243, 120),
+    online: Color32::from_rgb(103, 217, 155),
+    line: Color32::from_rgb(35, 38, 42),
+    danger: Color32::from_rgb(255, 118, 118),
+    warn: Color32::from_rgb(232, 192, 105),
+    avatars: PASTELS,
 };
 
-const LIGHT: Palette = Palette {
+/// «Океан» — тёмная прохладная тема с голубым акцентом.
+const OCEAN: Palette = Palette {
+    dark: true,
+    bg: Color32::from_rgb(8, 17, 26),
+    sidebar: Color32::from_rgb(12, 22, 32),
+    panel: Color32::from_rgb(12, 22, 32),
+    field: Color32::from_rgb(19, 32, 44),
+    hover: Color32::from_rgb(24, 40, 56),
+    selected: Color32::from_rgb(29, 48, 68),
+    text: Color32::from_rgb(239, 246, 252),
+    text_dim: Color32::from_rgb(174, 196, 214),
+    text_muted: Color32::from_rgb(114, 140, 161),
+    accent: Color32::from_rgb(79, 184, 255),
+    accent_hover: Color32::from_rgb(120, 201, 255),
+    on_accent: Color32::from_rgb(4, 18, 28),
+    out_bubble: Color32::from_rgb(79, 184, 255),
+    in_bubble: Color32::from_rgb(21, 34, 46),
+    out_meta: faint(4, 18, 28, 175),
+    out_meta_dim: faint(4, 18, 28, 125),
+    online: Color32::from_rgb(87, 224, 165),
+    line: Color32::from_rgb(23, 39, 53),
+    danger: Color32::from_rgb(255, 123, 134),
+    warn: Color32::from_rgb(255, 201, 92),
+    avatars: PASTELS,
+};
+
+/// «Закат» — тёплая тёмная тема с коралловым акцентом.
+const SUNSET: Palette = Palette {
+    dark: true,
+    bg: Color32::from_rgb(24, 15, 17),
+    sidebar: Color32::from_rgb(32, 20, 22),
+    panel: Color32::from_rgb(32, 20, 22),
+    field: Color32::from_rgb(44, 28, 30),
+    hover: Color32::from_rgb(54, 34, 36),
+    selected: Color32::from_rgb(64, 40, 42),
+    text: Color32::from_rgb(252, 238, 235),
+    text_dim: Color32::from_rgb(222, 185, 180),
+    text_muted: Color32::from_rgb(158, 118, 113),
+    accent: Color32::from_rgb(255, 111, 94),
+    accent_hover: Color32::from_rgb(255, 143, 124),
+    on_accent: Color32::from_rgb(36, 10, 6),
+    out_bubble: Color32::from_rgb(255, 111, 94),
+    in_bubble: Color32::from_rgb(46, 29, 31),
+    out_meta: faint(36, 10, 6, 175),
+    out_meta_dim: faint(36, 10, 6, 125),
+    online: Color32::from_rgb(104, 214, 142),
+    line: Color32::from_rgb(52, 33, 35),
+    danger: Color32::from_rgb(255, 120, 120),
+    warn: Color32::from_rgb(255, 198, 104),
+    avatars: PASTELS,
+};
+
+/// «Лес» — тёмная зелёная тема.
+const FOREST: Palette = Palette {
+    dark: true,
+    bg: Color32::from_rgb(10, 19, 15),
+    sidebar: Color32::from_rgb(14, 26, 20),
+    panel: Color32::from_rgb(14, 26, 20),
+    field: Color32::from_rgb(20, 37, 29),
+    hover: Color32::from_rgb(26, 46, 36),
+    selected: Color32::from_rgb(31, 55, 43),
+    text: Color32::from_rgb(235, 248, 239),
+    text_dim: Color32::from_rgb(175, 205, 184),
+    text_muted: Color32::from_rgb(116, 150, 126),
+    accent: Color32::from_rgb(86, 201, 138),
+    accent_hover: Color32::from_rgb(120, 222, 165),
+    on_accent: Color32::from_rgb(5, 25, 14),
+    out_bubble: Color32::from_rgb(86, 201, 138),
+    in_bubble: Color32::from_rgb(19, 36, 27),
+    out_meta: faint(5, 25, 14, 175),
+    out_meta_dim: faint(5, 25, 14, 125),
+    online: Color32::from_rgb(110, 230, 160),
+    line: Color32::from_rgb(24, 44, 33),
+    danger: Color32::from_rgb(255, 122, 122),
+    warn: Color32::from_rgb(238, 200, 104),
+    avatars: PASTELS,
+};
+
+/// «Мята» — светлая прохладная тема с бирюзовым акцентом.
+const MINT: Palette = Palette {
     dark: false,
-    bg: Color32::from_rgb(240, 240, 244),
-    sidebar: Color32::from_rgb(255, 255, 255),
+    bg: Color32::from_rgb(242, 250, 247),
+    sidebar: Color32::from_rgb(232, 244, 239),
     panel: Color32::from_rgb(255, 255, 255),
-    field: Color32::from_rgb(228, 228, 234),
-    hover: Color32::from_rgb(222, 222, 229),
-    selected: Color32::from_rgb(208, 208, 217),
-    text: Color32::from_rgb(24, 24, 28),
-    text_dim: Color32::from_rgb(92, 92, 100),
-    text_muted: Color32::from_rgb(140, 140, 148),
-    accent: Color32::from_rgb(26, 26, 30),
-    accent_hover: Color32::from_rgb(54, 54, 60),
-    on_accent: Color32::from_rgb(252, 252, 252),
-    out_bubble: Color32::from_rgb(212, 212, 221),
-    in_bubble: Color32::from_rgb(234, 234, 240),
-    out_meta: Color32::from_rgb(58, 58, 66),
-    out_meta_dim: Color32::from_rgb(100, 100, 108),
-    online: Color32::from_rgb(38, 38, 44),
-    line: Color32::from_rgb(222, 222, 228),
-    danger: Color32::from_rgb(168, 42, 42),
-    warn: Color32::from_rgb(150, 116, 30),
-    avatars: [
-        Color32::from_rgb(112, 112, 120),
-        Color32::from_rgb(146, 146, 154),
-        Color32::from_rgb(94, 94, 102),
-        Color32::from_rgb(162, 162, 169),
-        Color32::from_rgb(124, 124, 132),
-        Color32::from_rgb(104, 104, 112),
-        Color32::from_rgb(176, 176, 182),
-        Color32::from_rgb(136, 136, 144),
-    ],
+    field: Color32::from_rgb(222, 239, 233),
+    hover: Color32::from_rgb(214, 233, 226),
+    selected: Color32::from_rgb(205, 227, 219),
+    text: Color32::from_rgb(20, 38, 34),
+    text_dim: Color32::from_rgb(65, 92, 85),
+    text_muted: Color32::from_rgb(120, 148, 140),
+    accent: Color32::from_rgb(32, 158, 135),
+    accent_hover: Color32::from_rgb(23, 134, 114),
+    on_accent: Color32::from_rgb(244, 255, 252),
+    out_bubble: Color32::from_rgb(32, 158, 135),
+    in_bubble: Color32::from_rgb(255, 255, 255),
+    out_meta: faint(244, 255, 252, 175),
+    out_meta_dim: faint(244, 255, 252, 125),
+    online: Color32::from_rgb(34, 166, 110),
+    line: Color32::from_rgb(218, 235, 228),
+    danger: Color32::from_rgb(190, 66, 66),
+    warn: Color32::from_rgb(158, 118, 24),
+    avatars: PASTELS,
 };
 
-const EMERALD: Palette = Palette {
+/// «Какао» — тёплая тёмная тема в оттенках кофе.
+const COCOA: Palette = Palette {
     dark: true,
-    bg: Color32::from_rgb(7, 14, 11),
-    sidebar: Color32::from_rgb(12, 22, 18),
-    panel: Color32::from_rgb(16, 28, 22),
-    field: Color32::from_rgb(22, 38, 31),
-    hover: Color32::from_rgb(29, 48, 39),
-    selected: Color32::from_rgb(38, 66, 52),
-    text: Color32::from_rgb(236, 246, 240),
-    text_dim: Color32::from_rgb(156, 180, 166),
-    text_muted: Color32::from_rgb(108, 134, 119),
-    accent: Color32::from_rgb(47, 191, 113),
-    accent_hover: Color32::from_rgb(82, 216, 143),
-    on_accent: Color32::from_rgb(6, 22, 13),
-    out_bubble: Color32::from_rgb(31, 78, 56),
-    in_bubble: Color32::from_rgb(19, 34, 27),
-    out_meta: Color32::from_rgb(202, 240, 218),
-    out_meta_dim: Color32::from_rgb(164, 210, 182),
-    online: Color32::from_rgb(88, 220, 146),
-    line: Color32::from_rgb(30, 52, 41),
-    danger: Color32::from_rgb(255, 124, 124),
-    warn: Color32::from_rgb(228, 190, 96),
-    avatars: [
-        Color32::from_rgb(64, 132, 98),
-        Color32::from_rgb(90, 162, 122),
-        Color32::from_rgb(48, 108, 78),
-        Color32::from_rgb(112, 178, 138),
-        Color32::from_rgb(76, 148, 112),
-        Color32::from_rgb(132, 190, 156),
-        Color32::from_rgb(58, 120, 90),
-        Color32::from_rgb(100, 168, 130),
-    ],
+    bg: Color32::from_rgb(22, 18, 16),
+    sidebar: Color32::from_rgb(30, 25, 22),
+    panel: Color32::from_rgb(30, 25, 22),
+    field: Color32::from_rgb(42, 35, 31),
+    hover: Color32::from_rgb(52, 43, 38),
+    selected: Color32::from_rgb(62, 51, 45),
+    text: Color32::from_rgb(246, 238, 230),
+    text_dim: Color32::from_rgb(208, 190, 174),
+    text_muted: Color32::from_rgb(150, 130, 116),
+    accent: Color32::from_rgb(214, 158, 102),
+    accent_hover: Color32::from_rgb(232, 178, 124),
+    on_accent: Color32::from_rgb(38, 22, 10),
+    out_bubble: Color32::from_rgb(214, 158, 102),
+    in_bubble: Color32::from_rgb(43, 36, 32),
+    out_meta: faint(38, 22, 10, 175),
+    out_meta_dim: faint(38, 22, 10, 125),
+    online: Color32::from_rgb(112, 206, 146),
+    line: Color32::from_rgb(48, 40, 35),
+    danger: Color32::from_rgb(255, 124, 116),
+    warn: Color32::from_rgb(238, 196, 110),
+    avatars: PASTELS,
 };
 
-const INDIGO: Palette = Palette {
+/// «Стекло» — тёмная холодная тема с полупрозрачными матовыми поверхностями.
+const GLASS: Palette = Palette {
     dark: true,
-    bg: Color32::from_rgb(8, 8, 15),
-    sidebar: Color32::from_rgb(13, 13, 23),
-    panel: Color32::from_rgb(17, 17, 29),
-    field: Color32::from_rgb(24, 24, 39),
-    hover: Color32::from_rgb(30, 30, 48),
-    selected: Color32::from_rgb(42, 42, 68),
-    text: Color32::from_rgb(240, 240, 252),
-    text_dim: Color32::from_rgb(158, 158, 184),
-    text_muted: Color32::from_rgb(112, 112, 138),
-    accent: Color32::from_rgb(120, 132, 250),
-    accent_hover: Color32::from_rgb(150, 160, 255),
-    on_accent: Color32::from_rgb(10, 10, 26),
-    out_bubble: Color32::from_rgb(45, 52, 106),
-    in_bubble: Color32::from_rgb(21, 22, 39),
-    out_meta: Color32::from_rgb(216, 220, 255),
-    out_meta_dim: Color32::from_rgb(170, 178, 226),
-    online: Color32::from_rgb(130, 202, 255),
-    line: Color32::from_rgb(31, 31, 52),
-    danger: Color32::from_rgb(255, 122, 142),
-    warn: Color32::from_rgb(232, 192, 104),
-    avatars: [
-        Color32::from_rgb(92, 94, 150),
-        Color32::from_rgb(118, 120, 180),
-        Color32::from_rgb(74, 76, 126),
-        Color32::from_rgb(140, 142, 198),
-        Color32::from_rgb(104, 106, 164),
-        Color32::from_rgb(158, 160, 212),
-        Color32::from_rgb(84, 86, 138),
-        Color32::from_rgb(128, 130, 186),
-    ],
+    bg: Color32::from_rgb(16, 28, 42),
+    sidebar: faint(28, 44, 62, 170),
+    panel: faint(30, 48, 68, 165),
+    field: faint(44, 64, 86, 150),
+    hover: faint(54, 76, 100, 165),
+    selected: faint(60, 86, 112, 180),
+    text: Color32::from_rgb(238, 247, 255),
+    text_dim: Color32::from_rgb(190, 210, 228),
+    text_muted: Color32::from_rgb(142, 166, 188),
+    accent: Color32::from_rgb(110, 196, 232),
+    accent_hover: Color32::from_rgb(140, 215, 242),
+    on_accent: Color32::from_rgb(8, 28, 40),
+    out_bubble: Color32::from_rgb(110, 196, 232),
+    in_bubble: faint(40, 60, 82, 160),
+    out_meta: faint(8, 28, 40, 175),
+    out_meta_dim: faint(8, 28, 40, 125),
+    online: Color32::from_rgb(96, 220, 168),
+    line: faint(58, 80, 102, 120),
+    danger: Color32::from_rgb(255, 124, 132),
+    warn: Color32::from_rgb(255, 205, 110),
+    avatars: PASTELS,
 };
 
-pub const THEMES: [ThemeDef; 4] = [
+/// «Неоморфизм» — мягкие монохромные поверхности с малым контрастом.
+const NEUMORPH: Palette = Palette {
+    dark: false,
+    bg: Color32::from_rgb(229, 233, 238),
+    sidebar: Color32::from_rgb(232, 236, 241),
+    panel: Color32::from_rgb(235, 239, 244),
+    field: Color32::from_rgb(225, 230, 236),
+    hover: Color32::from_rgb(219, 225, 232),
+    selected: Color32::from_rgb(213, 220, 228),
+    text: Color32::from_rgb(58, 68, 80),
+    text_dim: Color32::from_rgb(98, 109, 122),
+    text_muted: Color32::from_rgb(140, 150, 162),
+    accent: Color32::from_rgb(116, 133, 152),
+    accent_hover: Color32::from_rgb(99, 116, 135),
+    on_accent: Color32::from_rgb(248, 250, 252),
+    out_bubble: Color32::from_rgb(116, 133, 152),
+    in_bubble: Color32::from_rgb(240, 244, 248),
+    out_meta: faint(248, 250, 252, 175),
+    out_meta_dim: faint(248, 250, 252, 125),
+    online: Color32::from_rgb(86, 158, 126),
+    line: Color32::from_rgb(213, 220, 228),
+    danger: Color32::from_rgb(182, 92, 96),
+    warn: Color32::from_rgb(158, 130, 72),
+    avatars: PASTELS,
+};
+
+pub const THEMES: [ThemeDef; 10] = [
+    ThemeDef {
+        id: "iskra",
+        pal: ISKRA,
+    },
+    ThemeDef {
+        id: "day",
+        pal: DAY,
+    },
     ThemeDef {
         id: "graphite",
         pal: GRAPHITE,
     },
     ThemeDef {
-        id: "light",
-        pal: LIGHT,
+        id: "ocean",
+        pal: OCEAN,
     },
     ThemeDef {
-        id: "emerald",
-        pal: EMERALD,
+        id: "sunset",
+        pal: SUNSET,
     },
     ThemeDef {
-        id: "indigo",
-        pal: INDIGO,
+        id: "forest",
+        pal: FOREST,
+    },
+    ThemeDef {
+        id: "mint",
+        pal: MINT,
+    },
+    ThemeDef {
+        id: "cocoa",
+        pal: COCOA,
+    },
+    ThemeDef {
+        id: "glass",
+        pal: GLASS,
+    },
+    ThemeDef {
+        id: "neumorph",
+        pal: NEUMORPH,
     },
 ];
 
-static CURRENT: RwLock<Palette> = RwLock::new(GRAPHITE);
+static CURRENT: RwLock<Palette> = RwLock::new(ISKRA);
+static CURRENT_ID: RwLock<&'static str> = RwLock::new("iskra");
+
+/// Идентификатор активной темы — нужен для специальной отрисовки.
+pub fn id() -> &'static str {
+    *CURRENT_ID.read().unwrap_or_else(|e| e.into_inner())
+}
 
 struct Transition {
     from: Palette,
@@ -360,6 +536,73 @@ pub fn glow_soft() -> Color32 {
     }
 }
 
+/// Индивидуальный мягкий фон каждой темы под панелями переписки.
+pub fn backdrop(p: &Painter, rect: Rect, enabled: bool) {
+    if !enabled {
+        return;
+    }
+    let glass = id() == "glass";
+    // У каждой темы свой заранее подготовленный фон с плавными переходами.
+    if let Some(tex) = p.ctx().data(|d| {
+        d.get_temp::<egui::TextureHandle>(egui::Id::new(("iskra_theme_bg", id())))
+    }) {
+        p.image(
+            tex.id(),
+            rect,
+            Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        return;
+    }
+    let (c1, c2, strength): ((u8, u8, u8), (u8, u8, u8), f32) = match id() {
+        "iskra" => ((255, 138, 43), (150, 74, 30), 0.35),
+        "day" => ((240, 186, 112), (200, 150, 90), 0.30),
+        "graphite" => ((180, 190, 202), (130, 140, 154), 0.25),
+        "ocean" => ((79, 184, 255), (40, 110, 190), 0.40),
+        "sunset" => ((255, 111, 94), (170, 70, 90), 0.40),
+        "forest" => ((86, 201, 138), (40, 130, 96), 0.35),
+        "mint" => ((32, 158, 135), (110, 180, 170), 0.30),
+        "cocoa" => ((214, 158, 102), (130, 90, 60), 0.35),
+        "glass" => ((72, 148, 210), (96, 92, 190), 3.0),
+        "neumorph" => ((190, 200, 212), (160, 172, 188), 0.25),
+        _ => ((180, 190, 200), (140, 150, 160), 0.25),
+    };
+    let glows = [
+        (
+            egui::pos2(rect.left() + rect.width() * 0.18, rect.top() + rect.height() * 0.16),
+            rect.width() * if glass { 0.42 } else { 0.55 },
+            c1,
+        ),
+        (
+            egui::pos2(rect.right() - rect.width() * 0.14, rect.bottom() - rect.height() * 0.12),
+            rect.width() * if glass { 0.38 } else { 0.48 },
+            c2,
+        ),
+    ];
+    for (center, radius, (r, g, b)) in glows {
+        for i in (1..=64).rev() {
+            let t = i as f32 / 64.0;
+            let alpha = ((1.0 - t) * strength * 3.0) as u8;
+            if alpha > 0 {
+                p.circle_filled(center, radius * t, Color32::from_rgba_unmultiplied(r, g, b, alpha));
+            }
+        }
+    }
+}
+
+/// Мягкая «выдавленная» поверхность для темы «Неоморфизм».
+pub fn soft_surface(p: &Painter, rect: Rect, rounding: f32) {
+    if id() == "neumorph" {
+        p.rect_filled(rect.translate(Vec2::new(-1.5, -1.5)), rounding, Color32::from_white_alpha(90));
+        p.rect_filled(rect.translate(Vec2::new(1.5, 1.5)), rounding, Color32::from_black_alpha(32));
+    } else if id() == "glass" {
+        // Матовое стекло: одна ровная полупрозрачная заливка и тонкая рамка.
+        // Никаких бликов-полос по кромкам — они давали «вафельную» сетку.
+        p.rect_filled(rect, rounding, Color32::from_white_alpha(10));
+        p.rect_stroke(rect, rounding, Stroke::new(1.0_f32, Color32::from_white_alpha(28)));
+    }
+}
+
 pub fn window_shadow() -> egui::epaint::Shadow {
     egui::epaint::Shadow {
         offset: Vec2::new(0.0, 12.0),
@@ -375,6 +618,16 @@ pub fn bold() -> FontFamily {
     FontFamily::Name("iskra-bold".into())
 }
 
+/// Самый жирный вариант — для логотипа и крупных заголовков.
+pub fn heavy() -> FontFamily {
+    FontFamily::Name("iskra-heavy".into())
+}
+
+/// Onest (SIL OFL) вшит в программу: один и тот же вид на любой системе.
+const ONEST_REGULAR: &[u8] = include_bytes!("../assets/fonts/Onest-Regular.ttf");
+const ONEST_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Onest-SemiBold.ttf");
+const ONEST_BOLD: &[u8] = include_bytes!("../assets/fonts/Onest-Bold.ttf");
+
 fn read_first(paths: &[&str]) -> Option<Vec<u8>> {
     for p in paths {
         if let Ok(bytes) = std::fs::read(p) {
@@ -388,22 +641,23 @@ fn read_first(paths: &[&str]) -> Option<Vec<u8>> {
 pub fn setup(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
 
-    let regular = read_first(&[
-        "C:/Windows/Fonts/segoeui.ttf",
-        "C:/Windows/Fonts/arial.ttf",
-        "C:/Windows/Fonts/tahoma.ttf",
-    ]);
-    if let Some(bytes) = regular {
+    fonts
+        .font_data
+        .insert("iskra-ui".to_owned(), FontData::from_owned(ONEST_REGULAR.to_vec()));
+    fonts.font_data.insert(
+        "iskra-bold-font".to_owned(),
+        FontData::from_owned(ONEST_SEMIBOLD.to_vec()),
+    );
+    fonts.font_data.insert(
+        "iskra-heavy-font".to_owned(),
+        FontData::from_owned(ONEST_BOLD.to_vec()),
+    );
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
         fonts
-            .font_data
-            .insert("iskra-ui".to_owned(), FontData::from_owned(bytes));
-        for family in [FontFamily::Proportional, FontFamily::Monospace] {
-            fonts
-                .families
-                .entry(family)
-                .or_default()
-                .insert(0, "iskra-ui".to_owned());
-        }
+            .families
+            .entry(family)
+            .or_default()
+            .insert(0, "iskra-ui".to_owned());
     }
 
     let fallback = fonts
@@ -430,21 +684,8 @@ pub fn setup(ctx: &Context) {
         false
     };
 
-    let bold_font = read_first(&[
-        "C:/Windows/Fonts/seguisb.ttf",
-        "C:/Windows/Fonts/segoeuib.ttf",
-        "C:/Windows/Fonts/arialbd.ttf",
-    ]);
-    let mut bold_family: Vec<String> = Vec::new();
-    if let Some(bytes) = bold_font {
-        fonts
-            .font_data
-            .insert("iskra-bold-font".to_owned(), FontData::from_owned(bytes));
-        bold_family.push("iskra-bold-font".to_owned());
-    }
-    if fonts.font_data.contains_key("iskra-ui") {
-        bold_family.push("iskra-ui".to_owned());
-    }
+    // Полужирный и жирный наборы: Onest + запасные шрифты для символов.
+    let mut bold_family: Vec<String> = vec!["iskra-bold-font".to_owned()];
     bold_family.extend(fallback.clone());
     if has_emoji {
         bold_family.insert(bold_family.len().min(2), "iskra-emoji".to_owned());
@@ -452,9 +693,17 @@ pub fn setup(ctx: &Context) {
     if has_symbols {
         bold_family.insert(bold_family.len().min(3), "iskra-symbol".to_owned());
     }
-    if !bold_family.is_empty() {
-        fonts.families.insert(bold(), bold_family);
+    fonts.families.insert(bold(), bold_family);
+
+    let mut heavy_family: Vec<String> = vec!["iskra-heavy-font".to_owned()];
+    heavy_family.extend(fallback.clone());
+    if has_emoji {
+        heavy_family.insert(heavy_family.len().min(2), "iskra-emoji".to_owned());
     }
+    if has_symbols {
+        heavy_family.insert(heavy_family.len().min(3), "iskra-symbol".to_owned());
+    }
+    fonts.families.insert(heavy(), heavy_family);
     {
         let prop = fonts
             .families
@@ -506,6 +755,7 @@ pub fn apply(ctx: &Context, id: &str, animate: bool) {
     let theme = THEMES.iter().find(|t| t.id == id).unwrap_or(&THEMES[0]);
     let target = theme.pal;
     *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = target;
+    *CURRENT_ID.write().unwrap_or_else(|e| e.into_inner()) = theme.id;
     let animate = animate && ANIMATIONS.load(Ordering::Relaxed) && from != target;
     *TRANSITION.write().unwrap_or_else(|e| e.into_inner()) = if animate {
         Some(Transition {
@@ -609,17 +859,13 @@ pub fn avatar(
     let c = pal();
     let base = avatar_colors(color_idx);
     p.circle_filled(center, radius, base);
-    p.circle_filled(
-        center - Vec2::new(radius * 0.22, radius * 0.28),
-        radius * 0.62,
-        Color32::from_rgba_unmultiplied(255, 255, 255, 20),
-    );
+    // Пастельный круг и тёмная буква — как в макете.
     p.text(
         center,
         Align2::CENTER_CENTER,
         initials(name),
-        FontId::new(radius * 0.8, bold()),
-        Color32::WHITE,
+        FontId::new(radius * 0.78, bold()),
+        Color32::from_rgb(26, 26, 26),
     );
     if let Some(is_online) = online {
         let dot = center + Vec2::new(radius * 0.72, radius * 0.72);
@@ -636,9 +882,9 @@ pub fn avatar(
     }
 }
 
-/// Искра — четырёхлучевая звезда из двух ромбов (прежний логотип).
+/// Искра — четырёхлучевая звезда из двух ромбов.
 pub fn spark(p: &Painter, center: Pos2, r: f32, color: Color32) {
-    let a = 0.30 * r;
+    let a = 0.24 * r;
     p.add(Shape::convex_polygon(
         vec![
             Pos2::new(center.x, center.y - r),
@@ -691,20 +937,36 @@ pub fn menu_icon(p: &Painter, center: Pos2, r: f32, color: Color32) {
     }
 }
 
-/// Шестерёнка — вход в настройки.
+/// Значок настроек: классическая залитая шестерёнка с восемью зубьями.
 pub fn gear_icon(p: &Painter, center: Pos2, r: f32, color: Color32) {
+    p.circle_filled(center, r * 0.62, color);
     for i in 0..8 {
-        let a = i as f32 * std::f32::consts::PI / 4.0;
+        let a = i as f32 * std::f32::consts::TAU / 8.0;
         let dir = Vec2::new(a.cos(), a.sin());
         p.line_segment(
-            [
-                center + dir * (r * 0.82),
-                center + dir * (r * 1.16),
-            ],
-            Stroke::new(2.2_f32, color),
+            [center + dir * (r * 0.54), center + dir * (r * 0.98)],
+            Stroke::new(2.4_f32, color),
         );
     }
-    p.circle_stroke(center, r * 0.78, Stroke::new(r * 0.36, color));
+    p.circle_filled(center, r * 0.24, pal().sidebar);
+}
+
+/// Скрепка — кнопка прикрепления файла. Две вложенные П-образные петли.
+pub fn clip_icon(p: &Painter, center: Pos2, r: f32, color: Color32) {
+    let u = |half: f32, bottom: f32, top: f32| {
+        let mut pts = vec![
+            center + Vec2::new(half, top),
+            center + Vec2::new(half, bottom),
+        ];
+        for i in 0..=10 {
+            let a = i as f32 * std::f32::consts::PI / 10.0;
+            pts.push(center + Vec2::new(half * a.cos(), bottom + half * a.sin()));
+        }
+        pts.push(center + Vec2::new(-half, top));
+        pts
+    };
+    p.add(Shape::line(u(r * 0.46, r * 0.30, -r * 0.90), Stroke::new(1.7_f32, color)));
+    p.add(Shape::line(u(r * 0.18, r * 0.02, -r * 0.72), Stroke::new(1.3_f32, color)));
 }
 
 pub fn smile_icon(p: &Painter, center: Pos2, r: f32, color: Color32) {
@@ -781,8 +1043,18 @@ pub fn elide(ui: &Ui, text: &str, font: FontId, max_width: f32) -> String {
 
 /// Акцентная кнопка во всю ширину.
 pub fn primary_button(ui: &mut Ui, label: &str, height: f32, enabled: bool) -> Response {
-    let c = pal();
     let width = ui.available_width();
+    primary_button_w(ui, label, width, height, enabled)
+}
+
+pub fn primary_button_w(
+    ui: &mut Ui,
+    label: &str,
+    width: f32,
+    height: f32,
+    enabled: bool,
+) -> Response {
+    let c = pal();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     let hover = anim_bool(
         ui.ctx(),

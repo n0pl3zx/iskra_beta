@@ -2,14 +2,16 @@
 //! Работает как отдельный процесс или внутри клиентского приложения.
 
 use crate::protocol::*;
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
 use std::hash::{Hash, Hasher};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -25,6 +27,8 @@ pub struct UserRec {
     pub color: u8,
     pub last_seen: i64,
     pub created: i64,
+    #[serde(default)]
+    pub phone: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -41,19 +45,78 @@ pub struct Server {
     db: Mutex<Db>,
     /// id пользователя -> [(id соединения, канал отправки)]
     conns: Mutex<HashMap<u64, Vec<(u64, Sender<ServerMsg>)>>>,
+    /// Текущие загрузки файлов: id -> метаданные.
+    uploads: Mutex<HashMap<u64, FileMeta>>,
+    /// Ожидающие SMS-коды: телефон -> (код, время окончания).
+    sms: Mutex<HashMap<String, (String, i64)>>,
+    /// Время последней отправки кода на номер — анти-спам.
+    sms_sent: Mutex<HashMap<String, i64>>,
     path: PathBuf,
+    files_dir: PathBuf,
     next_conn: std::sync::atomic::AtomicU64,
 }
 
 impl Server {
     pub fn new(path: PathBuf) -> Arc<Server> {
-        let db = load_db(&path);
+        let mut db = load_db(&path);
+        let files_dir = path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join("files");
+        let _ = fs::create_dir_all(&files_dir);
+
+        // Миграция с прежнего формата: base64 лежал прямо в сообщении.
+        // Выносим его в отдельный файл, чтобы база не раздувалась и не ломалась.
+        let mut migrated = false;
+        for m in &mut db.messages {
+            if let Some(a) = &mut m.attachment {
+                if let Some(data) = a.legacy_data.take() {
+                    if a.id == 0 {
+                        a.id = 9_000_000_000 + m.id;
+                    }
+                    if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(&data) {
+                        a.size = bytes.len();
+                        let _ = fs::write(files_dir.join(a.id.to_string()), &bytes);
+                    }
+                    migrated = true;
+                }
+            }
+        }
+        if migrated {
+            if let Ok(json) = serde_json::to_string(&db) {
+                let _ = fs::write(&path, json);
+            }
+        }
+
+        // Удаляем файлы, на которые больше нет ссылок в истории.
+        let used: std::collections::HashSet<String> = db
+            .messages
+            .iter()
+            .filter_map(|m| m.attachment.as_ref())
+            .map(|a| a.id.to_string())
+            .collect();
+        if let Ok(entries) = fs::read_dir(&files_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !used.contains(&name) {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+        }
         Arc::new(Server {
             db: Mutex::new(db),
             conns: Mutex::new(HashMap::new()),
+            uploads: Mutex::new(HashMap::new()),
+            sms: Mutex::new(HashMap::new()),
+            sms_sent: Mutex::new(HashMap::new()),
             path,
+            files_dir,
             next_conn: std::sync::atomic::AtomicU64::new(1),
         })
+    }
+
+    fn file_path(&self, id: u64) -> PathBuf {
+        self.files_dir.join(id.to_string())
     }
 
     fn save(&self, db: &Db) {
@@ -118,7 +181,16 @@ impl Server {
                     color: peer.color,
                     last_seen: peer.last_seen,
                 },
-                last_text: last.map(|m| m.text.clone()).unwrap_or_default(),
+                last_text: last
+                    .map(|m| {
+                        if m.text.is_empty() {
+                            if let Some(a) = &m.attachment {
+                                return format!("📎 {}", a.name);
+                            }
+                        }
+                        m.text.clone()
+                    })
+                    .unwrap_or_default(),
                 last_ts: last.map(|m| m.ts).unwrap_or(0),
                 last_from: last.map(|m| m.from).unwrap_or(0),
                 unread,
@@ -144,8 +216,15 @@ impl Server {
 
 fn load_db(path: &Path) -> Db {
     if let Ok(data) = fs::read_to_string(path) {
-        if let Ok(db) = serde_json::from_str::<Db>(&data) {
-            return db;
+        match serde_json::from_str::<Db>(&data) {
+            Ok(db) => return db,
+            Err(_) => {
+                // Никогда не теряем базу молча: сохраняем проблемный файл рядом.
+                let stamp = unix_ms();
+                let backup = path.with_extension(format!("broken-{stamp}.json"));
+                let _ = fs::copy(path, &backup);
+                eprintln!("Не удалось прочитать базу, копия сохранена: {}", backup.display());
+            }
         }
     }
     Db::default()
@@ -156,6 +235,59 @@ fn unix_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+/// Приводит российский номер к виду +7XXXXXXXXXX.
+pub fn normalize_phone(input: &str) -> Option<String> {
+    let digits: String = input.chars().filter(|c| c.is_ascii_digit()).collect();
+    let local = if digits.len() == 11 && digits.starts_with('8') {
+        &digits[1..]
+    } else if digits.len() == 11 && digits.starts_with('7') {
+        &digits[1..]
+    } else if digits.len() == 10 {
+        digits.as_str()
+    } else {
+        return None;
+    };
+    if local.len() != 10 {
+        return None;
+    }
+    Some(format!("+7{}", local))
+}
+
+fn sms_code() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64 + d.as_secs() * 7919)
+        .unwrap_or(0);
+    format!("{:06}", nanos % 1_000_000)
+}
+
+/// Отправка через sms.ru, если задан ISKRA_SMS_TOKEN. Без токена код
+/// печатается в консоль сервера — это тестовый режим.
+fn send_sms(phone: &str, code: &str) -> bool {
+    if let Ok(token) = std::env::var("ISKRA_SMS_TOKEN") {
+        if !token.is_empty() {
+            let _ = Command::new("curl.exe")
+                .args([
+                    "-sS",
+                    "--get",
+                    "https://sms.ru/sms/send",
+                    "--data-urlencode",
+                    &format!("api_id={}", token),
+                    "--data-urlencode",
+                    &format!("to={}", phone.trim_start_matches('+')),
+                    "--data-urlencode",
+                    &format!("text=Iskra code: {}", code),
+                    "--data-urlencode",
+                    "json=1",
+                ])
+                .output();
+            return true;
+        }
+    }
+    println!("SMSCODE: {} {}", phone, code);
+    false
 }
 
 fn gen_salt() -> String {
@@ -239,10 +371,43 @@ pub fn run_headless(port: u16) {
     }
 }
 
-pub fn local_ip() -> Option<String> {
+/// Адрес виртуальной сети Tailscale (диапазон 100.64.0.0/10), если он есть.
+/// Работает через `ipconfig`, поэтому не требует дополнительных зависимостей.
+pub fn tailscale_ip() -> Option<String> {
+    let out = Command::new("ipconfig").arg("/all").output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in text.lines() {
+        for token in line.split_whitespace() {
+            let mut ip = [0u8; 4];
+            let mut parts = token.trim_matches(|c: char| !c.is_ascii_digit() && c != '.').split('.');
+            let mut ok = true;
+            for octet in ip.iter_mut() {
+                match parts.next().and_then(|p| p.parse::<u8>().ok()) {
+                    Some(v) => *octet = v,
+                    None => {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if ok && parts.next().is_none() && ip[0] == 100 && (64..=127).contains(&ip[1]) {
+                return Some(format!("{}.{}.{}.{}", ip[0], ip[1], ip[2], ip[3]));
+            }
+        }
+    }
+    None
+}
+
+/// Локальный адрес в обычной сети (без Tailscale).
+pub fn lan_ip() -> Option<String> {
     let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("8.8.8.8:80").ok()?;
     socket.local_addr().ok().map(|a| a.ip().to_string())
+}
+
+/// Адрес, который стоит показывать другим: сначала Tailscale, затем локальная сеть.
+pub fn local_ip() -> Option<String> {
+    tailscale_ip().or_else(lan_ip)
 }
 
 fn handle_conn(server: Arc<Server>, stream: TcpStream) {
@@ -386,9 +551,110 @@ fn handle_msg(
                     color: (id % 8) as u8,
                     last_seen: unix_ms(),
                     created: unix_ms(),
+                    phone: None,
                 });
                 server.save(&db);
             }
+            auth_done(server, user_id, tx, token, id);
+            server.broadcast_chats();
+            true
+        }
+        ClientMsg::RequestCode { phone } => {
+            if user_id.is_some() {
+                return true;
+            }
+            let Some(phone) = normalize_phone(&phone) else {
+                let _ = tx.send(ServerMsg::Error {
+                    message: "Неверный номер телефона".into(),
+                    fatal: false,
+                });
+                return true;
+            };
+            let now = unix_ms();
+            if let Some(at) = server.sms_sent.lock().unwrap().get(&phone) {
+                if now - *at < 60_000 {
+                    let _ = tx.send(ServerMsg::Notice {
+                        message: "Код уже отправлен, подождите минуту".into(),
+                    });
+                    return true;
+                }
+            }
+            let code = if let Ok(test) = std::env::var("ISKRA_SMS_DEBUG_CODE") {
+                test
+            } else {
+                sms_code()
+            };
+            server
+                .sms
+                .lock()
+                .unwrap()
+                .insert(phone.clone(), (code.clone(), now + SMS_CODE_TTL * 1000));
+            server.sms_sent.lock().unwrap().insert(phone.clone(), now);
+            let delivered = send_sms(&phone, &code);
+            let message = if delivered {
+                format!("Код отправлен на {}", phone)
+            } else {
+                format!(
+                    "SMS-провайдер не настроен. Тестовый код: {} — он также в консоли сервера",
+                    code
+                )
+            };
+            let _ = tx.send(ServerMsg::Notice { message });
+            true
+        }
+        ClientMsg::VerifyCode { phone, code } => {
+            if user_id.is_some() {
+                return true;
+            }
+            let Some(phone) = normalize_phone(&phone) else {
+                let _ = tx.send(ServerMsg::Error {
+                    message: "Неверный номер телефона".into(),
+                    fatal: false,
+                });
+                return true;
+            };
+            let valid = server
+                .sms
+                .lock()
+                .unwrap()
+                .get(&phone)
+                .filter(|(_, until)| *until > unix_ms())
+                .map(|(expected, _)| expected == &code)
+                .unwrap_or(false);
+            if !valid {
+                let _ = tx.send(ServerMsg::Error {
+                    message: "Неверный или устаревший код".into(),
+                    fatal: false,
+                });
+                return true;
+            }
+            server.sms.lock().unwrap().remove(&phone);
+            let id = {
+                let mut db = server.db.lock().unwrap();
+                if let Some(rec) = db.users.iter_mut().find(|u| u.phone.as_deref() == Some(&phone)) {
+                    rec.last_seen = unix_ms();
+                    rec.id
+                } else {
+                    db.next_user += 1;
+                    let id = db.next_user;
+                    let salt = gen_salt();
+                    let hash = hash_password(&sms_code(), &salt);
+                    let username = format!("user{}", phone.chars().filter(|c| c.is_ascii_digit()).collect::<String>());
+                    db.users.push(UserRec {
+                        id,
+                        username,
+                        name: format!("Абонент {}", &phone[phone.len() - 4..]),
+                        salt,
+                        hash,
+                        color: (id % 8) as u8,
+                        last_seen: unix_ms(),
+                        created: unix_ms(),
+                        phone: Some(phone.clone()),
+                    });
+                    id
+                }
+            };
+            server.save(&server.db.lock().unwrap());
             auth_done(server, user_id, tx, token, id);
             server.broadcast_chats();
             true
@@ -439,9 +705,156 @@ fn handle_msg(
                 }
             };
             match msg {
-                ClientMsg::SendMessage { to, text } => {
+                ClientMsg::UploadStart { id, name, mime, size } => {
+                    if size == 0 || size > MAX_ATTACHMENT_BYTES {
+                        let _ = tx.send(ServerMsg::Error {
+                            message: "Файл больше 25 МБ".into(),
+                            fatal: false,
+                        });
+                        return true;
+                    }
+                    // Имя файла приходит от клиента: убираем разделители путей
+                    // и ограничиваем длину, чтобы не получить сюрприз при сохранении.
+                    let name: String = name
+                        .replace(['\\', '/'], "_")
+                        .chars()
+                        .take(120)
+                        .collect();
+                    // Не даём загрузить файл поверх уже существующего вложения.
+                    let already = {
+                        let db = server.db.lock().unwrap();
+                        db.messages
+                            .iter()
+                            .filter_map(|m| m.attachment.as_ref())
+                            .any(|a| a.id == id)
+                            || server.uploads.lock().unwrap().contains_key(&id)
+                    };
+                    if already {
+                        let _ = tx.send(ServerMsg::Error {
+                            message: "Такой файл уже есть".into(),
+                            fatal: false,
+                        });
+                        return true;
+                    }
+                    let path = server.file_path(id);
+                    let _ = fs::write(&path, []);
+                    server.uploads.lock().unwrap().insert(
+                        id,
+                        FileMeta {
+                            id,
+                            name,
+                            mime,
+                            size,
+                            legacy_data: None,
+                        },
+                    );
+                    true
+                }
+                ClientMsg::UploadChunk { id, offset, data } => {
+                    let meta = server.uploads.lock().unwrap().get(&id).cloned();
+                    let Some(meta) = meta else { return true };
+                    let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(&data) else {
+                        return true;
+                    };
+                    if bytes.is_empty() || bytes.len() > FILE_CHUNK * 2 {
+                        return true;
+                    }
+                    let end = offset as usize + bytes.len();
+                    if end > meta.size {
+                        return true;
+                    }
+                    if let Ok(mut file) = fs::OpenOptions::new().write(true).open(server.file_path(id)) {
+                        if file.seek(SeekFrom::Start(offset)).is_ok() {
+                            let _ = file.write_all(&bytes);
+                        }
+                    }
+                    true
+                }
+                ClientMsg::UploadEnd { id } => {
+                    let meta = server.uploads.lock().unwrap().remove(&id);
+                    let Some(meta) = meta else { return true };
+                    let len = fs::metadata(server.file_path(id))
+                        .map(|m| m.len() as usize)
+                        .unwrap_or(0);
+                    if len != meta.size {
+                        let _ = fs::remove_file(server.file_path(id));
+                        let _ = tx.send(ServerMsg::Error {
+                            message: "Файл передан не полностью".into(),
+                            fatal: false,
+                        });
+                    } else {
+                        let _ = tx.send(ServerMsg::UploadOk { id });
+                    }
+                    true
+                }
+                ClientMsg::DownloadChunk { id, offset } => {
+                    let Ok(mut file) = fs::File::open(server.file_path(id)) else {
+                        return true;
+                    };
+                    let total = file.metadata().map(|m| m.len() as usize).unwrap_or(0);
+                    let _ = file.seek(SeekFrom::Start(offset));
+                    let mut buf = vec![0u8; FILE_CHUNK];
+                    let n = file.read(&mut buf).unwrap_or(0);
+                    buf.truncate(n);
+                    let data = base64::engine::general_purpose::STANDARD.encode(&buf);
+                    let _ = tx.send(ServerMsg::FileChunk {
+                        id,
+                        offset,
+                        total,
+                        data,
+                        done: offset as usize + n >= total,
+                    });
+                    true
+                }
+                ClientMsg::UpdateProfile { name, new_password } => {
+                    let name = name.trim().to_string();
+                    if name.is_empty() || name.chars().count() > 40 {
+                        let _ = tx.send(ServerMsg::Error {
+                            message: "Слишком длинное имя".into(),
+                            fatal: false,
+                        });
+                        return true;
+                    }
+                    if let Some(pw) = &new_password {
+                        if pw.chars().count() < 4 {
+                            let _ = tx.send(ServerMsg::Error {
+                                message: "Пароль должен быть не короче 4 символов".into(),
+                                fatal: false,
+                            });
+                            return true;
+                        }
+                    }
+                    let me_rec = {
+                        let mut db = server.db.lock().unwrap();
+                        let updated = {
+                            let Some(rec) = db.users.iter_mut().find(|u| u.id == me) else {
+                                return true;
+                            };
+                            rec.name = name;
+                            if let Some(pw) = new_password {
+                                rec.salt = gen_salt();
+                                rec.hash = hash_password(&pw, &rec.salt);
+                            }
+                            rec.clone()
+                        };
+                        server.save(&db);
+                        updated
+                    };
+                    let _ = tx.send(ServerMsg::ProfileUpdated {
+                        me: User {
+                            id: me_rec.id,
+                            username: me_rec.username,
+                            name: me_rec.name,
+                            color: me_rec.color,
+                            last_seen: me_rec.last_seen,
+                        },
+                    });
+                    server.broadcast_chats();
+                    true
+                }
+                ClientMsg::SendMessage { to, text, attachment } => {
                     let text = text.trim().to_string();
-                    if text.is_empty() {
+                    if text.is_empty() && attachment.is_none() {
                         return true;
                     }
                     if text.chars().count() > 4000 {
@@ -450,6 +863,20 @@ fn handle_msg(
                             fatal: false,
                         });
                         return true;
+                    }
+                    // Файл должен быть загружен заранее и лежать на диске сервера.
+                    if let Some(a) = &attachment {
+                        let ok = a.size <= MAX_ATTACHMENT_BYTES
+                            && fs::metadata(server.file_path(a.id))
+                                .map(|m| m.len() as usize == a.size)
+                                .unwrap_or(false);
+                        if !ok {
+                            let _ = tx.send(ServerMsg::Error {
+                                message: "Файл не загружен или слишком большой".into(),
+                                fatal: false,
+                            });
+                            return true;
+                        }
                     }
                     let msg = {
                         let mut db = server.db.lock().unwrap();
@@ -464,6 +891,7 @@ fn handle_msg(
                             text,
                             ts: unix_ms(),
                             read: false,
+                            attachment,
                         };
                         db.messages.push(m.clone());
                         server.save(&db);

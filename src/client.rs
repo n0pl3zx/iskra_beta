@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub enum Auth {
+    /// Отправить первую команду без входа — для запроса и проверки SMS-кода.
+    First(ClientMsg),
     Login {
         username: String,
         password: String,
@@ -23,6 +25,7 @@ pub enum Auth {
 impl Auth {
     fn to_msg(&self) -> ClientMsg {
         match self {
+            Auth::First(msg) => msg.clone(),
             Auth::Login { username, password } => ClientMsg::Login {
                 username: username.clone(),
                 password: password.clone(),
@@ -84,6 +87,11 @@ impl NetClient {
 
     pub fn connect(&self, addr: String, auth: Auth) {
         let _ = self.cmd_tx.send(UiCmd::Connect { addr, auth });
+    }
+
+    /// Подключиться и сразу отправить команду без обычного входа.
+    pub fn connect_with_first(&self, addr: String, msg: ClientMsg) {
+        self.connect(addr, Auth::First(msg));
     }
 
     pub fn send(&self, msg: ClientMsg) {

@@ -1,4 +1,5 @@
 """Проверка протокола сервера «Искры» без GUI."""
+import base64
 import json
 import os
 import shutil
@@ -132,7 +133,13 @@ def main():
         print(f"ПРОВАЛ: порт {PORT} занят, повторите запуск")
         sys.exit(2)
     shutil.rmtree(DATA, ignore_errors=True)
-    env = dict(os.environ, ISKRA_DATA=DATA, ISKRA_PORT=str(PORT))
+    sms_code = "123456"
+    env = dict(
+        os.environ,
+        ISKRA_DATA=DATA,
+        ISKRA_PORT=str(PORT),
+        ISKRA_SMS_DEBUG_CODE=sms_code,
+    )
     server = subprocess.Popen(
         [EXE, "--server"],
         env=env,
@@ -165,6 +172,44 @@ def main():
         alice_id = me["id"]
         ok("вход по паролю")
 
+        b.send({
+            "t": "UpdateProfile",
+            "d": {"name": "Боб Обновлённый", "new_password": "5678"},
+        })
+        updated = b.wait("ProfileUpdated")["d"]["me"]
+        assert updated["name"] == "Боб Обновлённый", updated
+        check = Client()
+        check.send({"t": "Login", "d": {"username": "bob", "password": "5678"}})
+        assert check.wait("AuthOk")["d"]["me"]["id"] == bob_id
+        check.close()
+        b.send({"t": "UpdateProfile", "d": {"name": "Боб", "new_password": "1234"}})
+        b.wait("ProfileUpdated")
+        ok("редактирование имени и пароля")
+
+        b.send({"t": "UpdateProfile", "d": {"name": "   ", "new_password": None}})
+        err = b.wait("Error")
+        assert err["d"]["fatal"] is False, err
+        b.send({
+            "t": "UploadStart",
+            "d": {"id": 99999, "name": "huge.bin", "mime": "application/octet-stream", "size": 25 * 1024 * 1024 + 1},
+        })
+        err = b.wait("Error")
+        assert err["d"]["fatal"] is False, err
+        ok("отклонение пустого имени и файла больше 25 МБ")
+
+        phone = "+7 999 123-45-67"
+        phone_client = Client()
+        phone_client.send({"t": "RequestCode", "d": {"phone": phone}})
+        notice = phone_client.wait("Notice")
+        assert sms_code in notice["d"]["message"], notice
+        phone_client.send({
+            "t": "VerifyCode",
+            "d": {"phone": phone, "code": sms_code},
+        })
+        authed = phone_client.wait("AuthOk")["d"]["me"]
+        assert authed["username"] == "user79991234567", authed
+        ok("вход по российскому номеру и SMS-коду")
+
         b.send({"t": "SendMessage", "d": {"to": alice_id, "text": "Привет, Алиса!"}})
         echo = b.wait("Message")["d"]["msg"]
         assert echo["text"] == "Привет, Алиса!" and echo["from"] == bob_id
@@ -195,6 +240,98 @@ def main():
         assert all(m["read"] for m in hist["d"]["messages"] if m["from"] == bob_id), hist
         ok("галочки прочтения в истории")
 
+        file_bytes = b"hello from Iskra"
+        file_id = 12345
+        b.send({
+            "t": "UploadStart",
+            "d": {"id": file_id, "name": "note.txt", "mime": "text/plain", "size": len(file_bytes)},
+        })
+        b.send({
+            "t": "UploadChunk",
+            "d": {
+                "id": file_id,
+                "offset": 0,
+                "data": base64.b64encode(file_bytes).decode("ascii"),
+            },
+        })
+        b.send({"t": "UploadEnd", "d": {"id": file_id}})
+        b.wait("UploadOk", timeout=6.0)
+        attachment = {
+            "id": file_id,
+            "name": "note.txt",
+            "mime": "text/plain",
+            "size": len(file_bytes),
+        }
+        b.send({
+            "t": "SendMessage",
+            "d": {"to": alice_id, "text": "", "attachment": attachment},
+        })
+        echo = b.wait("Message")["d"]["msg"]
+        assert echo["attachment"]["name"] == "note.txt" and echo["text"] == "", echo
+        assert "data" not in echo["attachment"], echo
+        incoming = a2.wait("Message")["d"]["msg"]
+        assert incoming["attachment"] == attachment, incoming
+        # Файл хранится отдельно и выдаётся по запросу кусками.
+        a2.send({"t": "DownloadChunk", "d": {"id": file_id, "offset": 0}})
+        part = a2.wait("FileChunk")["d"]
+        assert part["done"] is True and part["total"] == len(file_bytes), part
+        assert base64.b64decode(part["data"]) == file_bytes, part
+        a2.send({"t": "MarkRead", "d": {"with": bob_id}})
+        b.wait("Read")
+        ok("файл хранится отдельно и передаётся кусками")
+
+        b.send({
+            "t": "UploadStart",
+            "d": {"id": file_id, "name": "again.txt", "mime": "text/plain", "size": 1},
+        })
+        err = b.wait("Error")
+        assert err["d"]["fatal"] is False, err
+        ok("загрузка поверх существующего файла отклоняется")
+
+        # Файл больше одного куска: проверяем сборку по offset.
+        big = bytes(range(256)) * 1200  # 307200 байт, два куска
+        big_id = 12346
+        b.send({
+            "t": "UploadStart",
+            "d": {"id": big_id, "name": "big.bin", "mime": "application/octet-stream", "size": len(big)},
+        })
+        for off in range(0, len(big), 256 * 1024):
+            b.send({
+                "t": "UploadChunk",
+                "d": {
+                    "id": big_id,
+                    "offset": off,
+                    "data": base64.b64encode(big[off:off + 256 * 1024]).decode("ascii"),
+                },
+            })
+        b.send({"t": "UploadEnd", "d": {"id": big_id}})
+        b.wait("UploadOk", timeout=10.0)
+        b.send({
+            "t": "SendMessage",
+            "d": {
+                "to": alice_id,
+                "text": "большой файл",
+                "attachment": {"id": big_id, "name": "big.bin", "mime": "application/octet-stream", "size": len(big)},
+            },
+        })
+        b.wait("Message")
+        a2.wait("Message")
+        assembled = bytearray()
+        offset = 0
+        while True:
+            a2.send({"t": "DownloadChunk", "d": {"id": big_id, "offset": offset}})
+            part = a2.wait("FileChunk", timeout=10.0)["d"]
+            chunk = base64.b64decode(part["data"])
+            assert part["offset"] == offset, part
+            assembled += chunk
+            offset += len(chunk)
+            if part["done"]:
+                break
+        assert bytes(assembled) == big, len(assembled)
+        a2.send({"t": "MarkRead", "d": {"with": bob_id}})
+        b.wait("Read")
+        ok("файл из нескольких кусков собирается без потерь")
+
         bad = Client()
         bad.send({"t": "Login", "d": {"username": "bob", "password": "wrong"}})
         ev = bad.wait("Error")
@@ -219,7 +356,7 @@ def main():
         c.wait("AuthOk")
         c.send({"t": "History", "d": {"with": bob_id, "before_id": None, "limit": 50}})
         hist = c.wait("History")
-        assert len(hist["d"]["messages"]) == 2, hist
+        assert len(hist["d"]["messages"]) == 4, hist
         ok("данные сохраняются между запусками сервера")
         c.close()
         print("\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ")
