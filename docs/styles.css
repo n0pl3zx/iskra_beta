@@ -80,6 +80,7 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke
 .emoji-pop button{font-size:20px;height:36px;border-radius:8px}
 .emoji-pop button:hover{background:var(--hover)}
 .overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:20;padding:20px}
+[hidden]{display:none!important}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:24px;width:min(560px,100%);max-height:90vh;overflow:auto;box-shadow:0 24px 60px rgba(0,0,0,.4)}
 .card h2{margin:0 0 4px;font-size:20px}
 .card .sub{color:var(--muted);font-size:12.5px;margin-bottom:18px}
